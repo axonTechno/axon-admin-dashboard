@@ -12,29 +12,36 @@ async function api(path, options = {}) {
   return body;
 }
 function showStatus(id, message) { $(id).textContent = message || ""; }
-$("emailForm").addEventListener("submit", async (event) => {
+$("passwordForm").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const email = $("email").value.trim();
-  showStatus("loginStatus", "Sending code…");
+  const button = $("loginButton");
+  button.disabled = true;
+  showStatus("loginStatus", "Checking password…");
   try {
-    await api("/admin/auth/otp", { method: "POST", body: JSON.stringify({ email }) });
-    $("emailForm").hidden = true; $("otpForm").hidden = false;
-    showStatus("loginStatus", "If this address is authorized, a verification code has been sent.");
-  } catch (error) { showStatus("loginStatus", error.message); }
-});
-$("otpForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  showStatus("loginStatus", "Verifying…");
-  try {
-    const result = await api("/admin/auth/verify", { method: "POST", body: JSON.stringify({ email: $("email").value.trim(), code: $("otp").value.trim() }) });
-    token = result.access_token;
-    if (!token) throw new Error("The server did not return an admin access token.");
+    const result = await api("/admin/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ password: $("password").value })
+    });
+    token = result.access_token || "";
+    if (!token) throw new Error("The server did not return an admin session.");
     sessionStorage.setItem("axon_admin_token", token);
+    $("password").value = "";
     openDashboard();
-  } catch (error) { showStatus("loginStatus", error.message); }
+  } catch (error) {
+    showStatus("loginStatus", error.message);
+    $("password").select();
+  } finally {
+    button.disabled = false;
+  }
 });
-$("backButton").addEventListener("click", () => { $("otpForm").hidden = true; $("emailForm").hidden = false; showStatus("loginStatus", ""); });
-$("logoutButton").addEventListener("click", () => { token = ""; sessionStorage.removeItem("axon_admin_token"); $("dashboardView").hidden = true; $("loginView").hidden = false; });
+$("logoutButton").addEventListener("click", async () => {
+  try { if (token) await api("/admin/auth/logout", { method: "POST" }); } catch {}
+  token = "";
+  sessionStorage.removeItem("axon_admin_token");
+  $("dashboardView").hidden = true;
+  $("loginView").hidden = false;
+  showStatus("loginStatus", "Dashboard locked.");
+});
 $("loadMore").addEventListener("click", () => loadAccounts(true));
 
 function number(value) { return Number(value || 0).toLocaleString("en-IN"); }
@@ -55,7 +62,7 @@ function drawGrowth(items = []) {
   const ctx = canvas.getContext("2d"); ctx.scale(dpr, dpr);
   const w = rect.width, h = rect.height, pad = {l:34,r:12,t:12,b:30};
   ctx.clearRect(0,0,w,h);
-  if (!items.length) { ctx.fillStyle="#888"; ctx.font="12px system-ui"; ctx.fillText("Growth history will appear when daily analytics data is collected.",pad.l, h/2); return; }
+  if (!items.length) { ctx.fillStyle="#888"; ctx.font="12px system-ui"; ctx.fillText("Growth history will appear after visitor tracking is connected.",pad.l,h/2); return; }
   const max = Math.max(1,...items.flatMap(x => [Number(x.visitors||0),Number(x.accounts||0)]));
   const x = i => pad.l + i * (w-pad.l-pad.r) / Math.max(1,items.length-1);
   const y = v => h-pad.b - Number(v||0)/max*(h-pad.t-pad.b);
@@ -82,7 +89,7 @@ async function loadAccounts(append = false) {
   if (!append) body.replaceChildren();
   (data.accounts||[]).forEach(account => {
     const tr=document.createElement("tr");
-    [account.email,account.created_at,account.last_active].forEach(value=>{const td=document.createElement("td");td.textContent=value?new Date(value).toLocaleString() : "—";if(value===account.email)td.textContent=value;tr.append(td);});
+    [account.email,account.created_at].forEach((value,index)=>{const td=document.createElement("td");td.textContent=index===0?(value||"—"):(value?new Date(value).toLocaleString():"—");tr.append(td);});
     body.append(tr);
   });
   $("accountsCount").textContent="Showing "+body.rows.length+" of "+number(data.total);
@@ -91,11 +98,19 @@ async function loadAccounts(append = false) {
 }
 async function openDashboard() {
   $("loginView").hidden=true; $("dashboardView").hidden=false;
+  accountPage=0;
   showStatus("dataStatus","Loading analytics…");
   try {
     await Promise.all([loadOverview(),loadAccounts(false)]);
     showStatus("dataStatus","");
-  } catch(error) { showStatus("dataStatus",error.message+" — Analytics API may not be deployed yet."); }
+  } catch(error) {
+    showStatus("dataStatus",error.message);
+    if (/session|unauthori[sz]ed|sign in/i.test(error.message)) {
+      token=""; sessionStorage.removeItem("axon_admin_token");
+      $("dashboardView").hidden=true; $("loginView").hidden=false;
+      showStatus("loginStatus","Session expired. Enter the dashboard password again.");
+    }
+  }
 }
 window.addEventListener("resize",()=>{ if(!$("dashboardView").hidden) loadOverview().catch(()=>{}); });
 if(token) openDashboard();
