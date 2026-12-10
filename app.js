@@ -2,11 +2,12 @@ const API_BASE = "https://axon-api-staging.axontechno.workers.dev";
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
-  const response = await fetch(API_BASE + path, { ...options, credentials: "include", headers: { "Accept": "application/json", ...(options.headers || {}) } });
+  const response = await fetch(API_BASE + path, { cache: "no-store", ...options, credentials: "include", headers: { "Accept": "application/json", ...(options.headers || {}) } });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || body.message || "Request failed (" + response.status + ")");
   return body;
 }
+let latestGrowth = [];
 function showStatus(message) { $("dataStatus").textContent = message || ""; }
 function number(value) { return Number(value || 0).toLocaleString("en-IN"); }
 function renderList(id, items, labelKey) {
@@ -46,7 +47,8 @@ async function loadOverview() {
     $("todayUsers").textContent=number(data.today_users);
     $("allTimeUsers").textContent=number(data.all_time_users);
     $("totalAccounts").textContent=number(data.total_accounts);
-    drawGrowth(data.growth || []);
+    latestGrowth = data.growth || [];
+    drawGrowth(latestGrowth);
     renderList("countries",data.countries||[],"country");
     renderList("sources",data.sources||[],"source");
     await loadAccounts();
@@ -107,8 +109,12 @@ $("logoutButton").addEventListener("click", async () => {
   showLogin("You have signed out.");
 });
 window.addEventListener("resize",()=> {
-  if (!$("dashboardView").hidden) drawGrowth([]);
+  if (!$("dashboardView").hidden) drawGrowth(latestGrowth);
 });
+$("refreshButton")?.addEventListener("click", () => loadOverview());
+window.setInterval(() => {
+  if (!$("dashboardView").hidden && document.visibilityState === "visible") loadOverview();
+}, 60 * 1000);
 // Restore the server-validated admin session on page load.
 // The overview endpoint validates the HttpOnly cookie; no password is stored client-side.
 showDashboard();
