@@ -109,5 +109,7 @@ $("logoutButton").addEventListener("click", async () => {
 window.addEventListener("resize",()=> {
   if (!$("dashboardView").hidden) drawGrowth([]);
 });
-showLogin();
-
+// Restore the server-validated admin session on page load.
+// The overview endpoint validates the HttpOnly cookie; no password is stored client-side.
+showDashboard();
+loadOverview();
