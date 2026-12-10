@@ -1,8 +1,8 @@
 const API_BASE = "https://axon-api-staging.axontechno.workers.dev";
 const $ = (id) => document.getElementById(id);
 
-async function api(path) {
-  const response = await fetch(API_BASE + path, { headers: { "Accept": "application/json" } });
+async function api(path, options = {}) {
+  const response = await fetch(API_BASE + path, { ...options, credentials: "include", headers: { "Accept": "application/json", ...(options.headers || {}) } });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || body.message || "Request failed (" + response.status + ")");
   return body;
@@ -49,11 +49,65 @@ async function loadOverview() {
     drawGrowth(data.growth || []);
     renderList("countries",data.countries||[],"country");
     renderList("sources",data.sources||[],"source");
+    await loadAccounts();
     $("updatedAt").textContent="Updated " + new Date().toLocaleTimeString();
     showStatus("Connected to AXON analytics.");
   } catch(error) {
-    showStatus("Dashboard UI is ready. Backend connection pending: " + error.message);
+    if (error.message.includes("sign-in") || error.message.includes("sign in") || error.message.includes("401")) {
+      showLogin();
+      return;
+    }
+    showStatus("Backend connection error: " + error.message);
   }
 }
-window.addEventListener("resize",()=>loadOverview());
-loadOverview();
+async function loadAccounts() {
+  const data = await api("/analytics/accounts");
+  const body = $("accountsTable");
+  body.replaceChildren();
+  (data.accounts || []).forEach(account => {
+    const tr = document.createElement("tr");
+    const id = document.createElement("td"); id.textContent = account.user_id || "—";
+    const email = document.createElement("td"); email.textContent = account.email || "—";
+    tr.append(id, email); body.append(tr);
+  });
+  if (!body.children.length) {
+    const tr = document.createElement("tr"), td = document.createElement("td");
+    td.colSpan = 2; td.textContent = "No registered accounts found."; td.className = "muted";
+    tr.append(td); body.append(tr);
+  }
+}
+function showLogin(message = "") {
+  $("dashboardView").hidden = true;
+  $("loginView").hidden = false;
+  $("loginStatus").textContent = message;
+  $("adminPassword").value = "";
+}
+function showDashboard() {
+  $("loginView").hidden = true;
+  $("dashboardView").hidden = false;
+}
+$("loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = $("loginButton"), status = $("loginStatus");
+  button.disabled = true; status.textContent = "Signing in…";
+  try {
+    await api("/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: $("adminPassword").value })
+    });
+    showDashboard();
+    await loadOverview();
+  } catch(error) {
+    status.textContent = error.message;
+  } finally { button.disabled = false; }
+});
+$("logoutButton").addEventListener("click", async () => {
+  try { await api("/admin/logout", { method: "POST" }); } catch {}
+  showLogin("You have signed out.");
+});
+window.addEventListener("resize",()=> {
+  if (!$("dashboardView").hidden) drawGrowth([]);
+});
+showLogin();
+
